@@ -1,0 +1,182 @@
+{
+  "buildingInfo": {
+    "name": "عمارة الياسمين (242)",
+    "address": "الكيان سيتي، القاهرة",
+    "totalUnits": 1,
+    "treasuryInitial": 0,
+    "boardTitle": "اتحاد الملاك",
+    "treasurerName": "عقيد محمد توفيق"
+  },
+  "expenseCategories": [
+    "صيانة المصعد",
+    "نظافة ورعاية",
+    "حراسة وأمن",
+    "كهرباء ومرافق",
+    "سباكة ومياه",
+    "إصلاحات طارئة",
+    "camera",
+    "aaa",
+    "aa"
+  ],
+  "users": [
+    {
+      "id": "usr-admin",
+      "username": "admin",
+      "password": "123",
+      "fullName": "مدير النظام (أمين الصندوق)",
+      "role": "admin",
+      "permissions": [
+        "dashboard",
+        "collections",
+        "expenses",
+        "apartments",
+        "reports",
+        "users",
+        "resident_portal",
+        "cameras"
+      ],
+      "createdAt": "2026-10-16"
+    },
+    {
+      "id": "usr-1792185123476",
+      "username": "31",
+      "password": "123",
+      "fullName": "نقيب محمود إسماعيل عطيتو زيدان",
+      "role": "user",
+      "permissions": [
+        "dashboard",
+        "expenses",
+        "resident_portal"
+      ],
+      "createdAt": "2026-10-16"
+    },
+    {
+      "id": "usr-1792186100217",
+      "username": "34",
+      "password": "123",
+      "fullName": "نقيب محمد ايهاب",
+      "phone": "01112141414",
+      "unitNumber": "34",
+      "role": "resident",
+      "permissions": [
+        "dashboard",
+        "resident_portal"
+      ],
+      "approved": true,
+      "status": "approved",
+      "ownerName": "نقيب محمد ايهاب",
+      "tenantName": "",
+      "tenantPhone": "",
+      "floor": 3,
+      "notes": "",
+      "createdAt": "2026-10-16"
+    }
+  ],
+  "paymentSubmissions": [
+    {
+      "id": "sub-999-1792186266481",
+      "apartmentId": "apt-1792184409974-677db8",
+      "unitNumber": "999",
+      "ownerName": "Test Owner",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "paymentMethod": "instapay",
+      "proofImageUrl": "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=500&auto=format&fit=crop",
+      "status": "قيد المراجعة",
+      "rejectionReason": "",
+      "submittedAt": "١٧‏/١٠‏/٢٠٢٦، ١٢:٣١:٠٦ ص"
+    }
+  ],
+  "apartments": [
+    {
+      "id": "apt-1792184409974-677db8",
+      "unitNumber": "999",
+      "floor": 1,
+      "ownerName": "Test Owner",
+      "phone": "",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 400,
+      "notes": ""
+    },
+    {
+      "id": "apt-34-1792186143127",
+      "unitNumber": "34",
+      "floor": 3,
+      "ownerName": "نقيب محمد ايهاب",
+      "phone": "01112141414",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 500,
+      "notes": ""
+    }
+  ],
+  "collections": [
+    {
+      "id": "col-2026-10-999",
+      "apartmentId": "apt-1792184409974-677db8",
+      "unitNumber": "999",
+      "ownerName": "Test Owner",
+      "monthYear": "2026-10",
+      "amount": 400,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": "تم رفع إيصال الدفع - قيد مراجعة المحصل"
+    },
+    {
+      "id": "col-2026-10-34",
+      "apartmentId": "apt-34-1792186143127",
+      "unitNumber": "34",
+      "ownerName": "نقيب محمد ايهاب",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    }
+  ],
+  "expenses": [],
+  "deletedCollectionIds": [],
+  "cameras": [
+    {
+      "id": "cam-101",
+      "title": "كاميرا المدخل الرئيسي (Hikvision Main Entrance)",
+      "location": "المدخل الرئيسي - البوابة",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 1,
+      "status": "online",
+      "fps": 30
+    },
+    {
+      "id": "cam-102",
+      "title": "كاميرا الجراج والمصعد (Garage & Elevator)",
+      "location": "الجراج والدور الأرضي",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1541888946425-d0fbb186a5b7?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 2,
+      "status": "online",
+      "fps": 25
+    },
+    {
+      "id": "cam-103",
+      "title": "كاميرا السطح والخزانات (Roof & Water Tanks)",
+      "location": "السطح وخزانات المياه",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1508873696983-2df5057d0256?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 3,
+      "status": "online",
+      "fps": 30
+    }
+  ]
+}
