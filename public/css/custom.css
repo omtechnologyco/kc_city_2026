@@ -599,6 +599,33 @@ select:not(#monthSelector) option:checked {
     padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   }
 
+  #signupModal {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 10020 !important;
+    align-items: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  #signupModal > .relative {
+    width: 100%;
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-block: auto;
+  }
+
+  #toastContainer {
+    z-index: 10030 !important;
+    right: 0.75rem;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    left: 0.75rem;
+    width: auto;
+    max-width: none;
+  }
+
   #loginModal > div.relative.z-10 {
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
