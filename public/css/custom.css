@@ -322,6 +322,11 @@ select:not(#monthSelector) option:checked {
   -webkit-text-fill-color: #ffffff !important;
 }
 
+#clearDataHeaderBtn.hidden,
+#exportCsvHeaderBtn.hidden {
+  display: none !important;
+}
+
 @media (max-width: 767px) {
   body {
     overflow-x: hidden;
@@ -727,8 +732,7 @@ select:not(#monthSelector) option:checked {
 }
 
 @media (max-width: 480px) {
-  #addExpenseHeaderBtn,
-  #exportCsvHeaderBtn {
+  #addExpenseHeaderBtn {
     display: none !important;
   }
 
