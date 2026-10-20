@@ -21,3 +21,4 @@ Receipt uploads are stored in the public `receipts` Storage bucket and the app s
 ## Local development
 
 Without both Supabase environment variables, `npm start` continues using `data/database.json` and `public/uploads` locally.
+Deployment setup verified.
