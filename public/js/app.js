@@ -554,20 +554,22 @@ function setupEventListeners() {
 
 // --- AUTH & PRIVILEGE GUARD FUNCTIONS ---
 
-function checkSession() {
-  const savedUser = sessionStorage.getItem('bldg_user');
-  if (savedUser) {
-    try {
-      AppState.currentUser = JSON.parse(savedUser);
+async function checkSession() {
+  try {
+    const res = await fetch('/api/auth/session');
+    if (res.ok) {
+      const data = await res.json();
+      AppState.currentUser = data.user;
+      sessionStorage.setItem('bldg_user', JSON.stringify(data.user));
       applyUserPermissions();
       if (elements.loginModal) elements.loginModal.classList.add('hidden');
-      refreshAllData();
+      await refreshAllData();
       return;
-    } catch (e) {
-      sessionStorage.removeItem('bldg_user');
     }
-  }
+  } catch (err) { }
 
+  sessionStorage.removeItem('bldg_user');
+  AppState.currentUser = null;
   if (elements.loginModal) elements.loginModal.classList.remove('hidden');
 }
 
@@ -608,7 +610,8 @@ async function performLogin(username, password) {
   }
 }
 
-function logout() {
+async function logout() {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (err) { }
   sessionStorage.removeItem('bldg_user');
   AppState.currentUser = null;
   location.reload();
@@ -991,13 +994,19 @@ async function refreshAllData() {
     AppState.apartments = await aptRes.json();
     renderLevyUnitCheckboxes();
 
-    try {
-      const camRes = await fetch(`/api/cameras`);
-      if (camRes.ok) {
-        AppState.cameras = await camRes.json();
+    const hasCameraAccess = AppState.currentUser?.role === 'admin'
+      || (AppState.currentUser?.permissions || []).includes('cameras');
+    if (hasCameraAccess) {
+      try {
+        const camRes = await fetch('/api/cameras');
+        if (camRes.ok) AppState.cameras = await camRes.json();
+        else AppState.cameras = [];
+      } catch (camErr) {
+        console.error('Error fetching cameras:', camErr);
+        AppState.cameras = [];
       }
-    } catch (camErr) {
-      console.error('Error fetching cameras:', camErr);
+    } else {
+      AppState.cameras = [];
     }
 
     if (AppState.currentUser && (AppState.currentUser.role === 'admin' || (AppState.currentUser.permissions || []).includes('users'))) {
@@ -3327,8 +3336,10 @@ async function handleRejectFormSubmit(e) {
 
 // --- HIKVISION CAMERA MANAGEMENT FUNCTIONS ---
 AppState.jsmpegPlayers = AppState.jsmpegPlayers || {};
+let cameraStreamRenderId = 0;
 
-function renderCamerasGrid() {
+async function renderCamerasGrid() {
+  const renderId = ++cameraStreamRenderId;
   const container = document.getElementById('camerasGridContainer');
   if (!container) return;
 
@@ -3441,14 +3452,16 @@ function renderCamerasGrid() {
     `;
   }).join('');
 
-  // Initialize streams using loadPlayer from rtsp-relay/browser (matching reference app)
-  AppState.cameras.forEach(cam => {
+  // rtsp-relay's browser helper requires player creation to be sequential.
+  // Reuse Canvas2D to avoid exhausting the browser's limited WebGL contexts.
+  for (const cam of AppState.cameras) {
+    if (renderId !== cameraStreamRenderId) return;
     if (cam.enabled !== false && cam.streamUrl && cam.streamUrl.toLowerCase().startsWith('rtsp://')) {
       const viewport = document.getElementById(`cam-viewport-${cam.id}`);
       const overlay = document.getElementById(`overlay-${cam.id}`);
       const oldCanvas = document.getElementById(`canvas-cam-${cam.id}`);
 
-      if (!viewport || !oldCanvas) return;
+      if (!viewport || !oldCanvas) continue;
 
       // Remove old canvas and create fresh one (avoids stale WebGL context, like reference app)
       oldCanvas.remove();
@@ -3458,19 +3471,22 @@ function renderCamerasGrid() {
       viewport.appendChild(canvas);
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/api/cameras/live?url=${encodeURIComponent(cam.streamUrl)}`;
+      const wsUrl = `${protocol}//${window.location.host}/api/cameras/live?cameraId=${encodeURIComponent(cam.id)}`;
 
       if (typeof window.loadPlayer === 'function') {
         // Use loadPlayer from rtsp-relay/browser (same as reference Hikvision app)
-        window.loadPlayer({
+        try {
+          const player = await window.loadPlayer({
           url: wsUrl,
           canvas: canvas,
+          disableGl: true,
           disconnectThreshold: 15000,
           onSourceEstablished: () => {
             console.log(`Stream established for ${cam.title}`);
             if (overlay) overlay.style.display = 'none';
           },
-          onDisconnect: (player) => {
+          onDisconnect: () => {
+            if (renderId !== cameraStreamRenderId) return;
             console.warn(`Stream disconnected for ${cam.title}`);
             if (overlay) {
               overlay.style.display = 'flex';
@@ -3482,9 +3498,13 @@ function renderCamerasGrid() {
               if (window.lucide) lucide.createIcons();
             }
           }
-        }).then(player => {
+          });
+          if (renderId !== cameraStreamRenderId) {
+            player?.destroy?.();
+            return;
+          }
           AppState.jsmpegPlayers[cam.id] = player;
-        }).catch(err => {
+        } catch (err) {
           console.error('Error starting stream for', cam.title, err);
           if (overlay) {
             overlay.innerHTML = `
@@ -3495,12 +3515,13 @@ function renderCamerasGrid() {
             `;
             if (window.lucide) lucide.createIcons();
           }
-        });
+        }
       } else if (typeof JSMpeg !== 'undefined') {
         // Fallback: use JSMpeg directly if loadPlayer is not available
         try {
           AppState.jsmpegPlayers[cam.id] = new JSMpeg.Player(wsUrl, {
             canvas: canvas,
+            disableGl: true,
             onSourceEstablished: () => {
               if (overlay) overlay.style.display = 'none';
             }
@@ -3510,7 +3531,7 @@ function renderCamerasGrid() {
         }
       }
     }
-  });
+  }
 
   if (window.lucide && typeof lucide.createIcons === 'function') {
     lucide.createIcons();
@@ -3550,7 +3571,7 @@ function openCameraModal(camId = null) {
     }
   } else {
     if (idInput) idInput.value = '';
-    if (userInput) userInput.value = 'admin';
+    if (userInput) userInput.value = '';
     if (enabledCheck) enabledCheck.checked = true;
   }
 
@@ -3579,7 +3600,8 @@ async function handleCameraSubmit(e) {
     return;
   }
 
-  const payload = { title, location, type, streamUrl, username, password, enabled };
+  const payload = { title, location, type, streamUrl, username, enabled };
+  if (password) payload.password = password;
 
   try {
     const url = id ? `/api/cameras/${id}` : '/api/cameras';
@@ -3595,7 +3617,6 @@ async function handleCameraSubmit(e) {
       Toast.show(id ? 'تم تحديث بيانات الكاميرا بنجاح' : 'تم إضافة كاميرا Hikvision جديدة بنجاح', 'success');
       closeCameraModal();
       await refreshAllData();
-      renderCamerasGrid();
     } else {
       const err = await res.json();
       Toast.show(err.error || 'حدث خطأ أثناء حفظ الكاميرا', 'error');
@@ -3612,7 +3633,6 @@ async function deleteCamera(camId) {
     if (res.ok) {
       Toast.show('تم حذف الكاميرا بنجاح', 'info');
       await refreshAllData();
-      renderCamerasGrid();
     } else {
       const err = await res.json();
       Toast.show(err.error || 'تعذر حذف الكاميرا', 'error');
@@ -3634,7 +3654,6 @@ async function toggleCameraEnabled(camId) {
     if (res.ok) {
       Toast.show(cam.enabled ? 'تم إيقاف بث الكاميرا' : 'تم تفعيل بث الكاميرا', 'info');
       await refreshAllData();
-      renderCamerasGrid();
     }
   } catch (err) {
     Toast.show('حدث خطأ في تغيير حالة الكاميرا', 'error');
