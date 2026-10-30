@@ -3337,8 +3337,28 @@ async function handleRejectFormSubmit(e) {
 // --- HIKVISION CAMERA MANAGEMENT FUNCTIONS ---
 AppState.jsmpegPlayers = AppState.jsmpegPlayers || {};
 let cameraStreamRenderId = 0;
+let cameraGridRenderPromise = null;
+let cameraGridRenderQueued = false;
 
-async function renderCamerasGrid() {
+function renderCamerasGrid() {
+  if (cameraGridRenderPromise) {
+    cameraGridRenderQueued = true;
+    return cameraGridRenderPromise;
+  }
+
+  const renderPromise = renderCamerasGridOnce();
+  cameraGridRenderPromise = renderPromise;
+  return renderPromise.finally(() => {
+    if (cameraGridRenderPromise !== renderPromise) return;
+    cameraGridRenderPromise = null;
+    if (cameraGridRenderQueued) {
+      cameraGridRenderQueued = false;
+      void renderCamerasGrid();
+    }
+  });
+}
+
+async function renderCamerasGridOnce() {
   const renderId = ++cameraStreamRenderId;
   const container = document.getElementById('camerasGridContainer');
   if (!container) return;
@@ -3482,6 +3502,7 @@ async function renderCamerasGrid() {
           disableGl: true,
           disconnectThreshold: 15000,
           onSourceEstablished: () => {
+            if (renderId !== cameraStreamRenderId) return;
             console.log(`Stream established for ${cam.title}`);
             if (overlay) overlay.style.display = 'none';
           },
@@ -3583,6 +3604,24 @@ function closeCameraModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+async function fetchCameraMutation(url, options) {
+  const maxConflictRetries = 2;
+  let response;
+
+  for (let attempt = 0; attempt <= maxConflictRetries; attempt++) {
+    response = await fetch(url, options);
+    if (response.status !== 409) return response;
+
+    const body = await response.clone().json().catch(() => ({}));
+    const isStateConflict = /database changed during this request/i.test(body.error || '');
+    if (!isStateConflict || attempt === maxConflictRetries) return response;
+
+    await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)));
+  }
+
+  return response;
+}
+
 async function handleCameraSubmit(e) {
   if (e && e.preventDefault) e.preventDefault();
 
@@ -3607,7 +3646,7 @@ async function handleCameraSubmit(e) {
     const url = id ? `/api/cameras/${id}` : '/api/cameras';
     const method = id ? 'PUT' : 'POST';
 
-    const res = await fetch(url, {
+    const res = await fetchCameraMutation(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -3629,7 +3668,7 @@ async function handleCameraSubmit(e) {
 async function deleteCamera(camId) {
   if (!window.confirm('هل أنت تأكد من حذف هذه الكاميرا من النظام؟')) return;
   try {
-    const res = await fetch(`/api/cameras/${camId}`, { method: 'DELETE' });
+    const res = await fetchCameraMutation(`/api/cameras/${camId}`, { method: 'DELETE' });
     if (res.ok) {
       Toast.show('تم حذف الكاميرا بنجاح', 'info');
       await refreshAllData();
@@ -3646,7 +3685,7 @@ async function toggleCameraEnabled(camId) {
   const cam = (AppState.cameras || []).find(c => c.id === camId);
   if (!cam) return;
   try {
-    const res = await fetch(`/api/cameras/${camId}`, {
+    const res = await fetchCameraMutation(`/api/cameras/${camId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: !cam.enabled })
