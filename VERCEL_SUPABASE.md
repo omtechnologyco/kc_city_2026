@@ -10,6 +10,11 @@ The app uses the local JSON file and `public/uploads` during local development. 
    - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase secret key (`sb_secret_...`)
 3. Redeploy the Vercel project.
 
+After deployment, open `/api/health` on the deployed site. A healthy response is
+`{"status":"ok","database":"connected",...}`. Other responses identify whether
+the deployment is missing environment variables, cannot reach Supabase, or is
+missing the `app_state` table. The endpoint never returns the secret value.
+
 The service key is only read by the server. Never expose it in frontend JavaScript or commit it to the repository.
 
 ## Initial data

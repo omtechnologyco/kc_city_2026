@@ -185,6 +185,34 @@ app.use((req, res, next) => {
 });
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.get('/api/health', async (req, res) => {
+  const configuration = {
+    supabaseUrlPresent: Boolean(SUPABASE_URL),
+    serviceRoleKeyPresent: Boolean(SUPABASE_SERVICE_ROLE_KEY)
+  };
+
+  if (!USE_SUPABASE) {
+    return res.status(503).json({
+      status: 'configuration_missing',
+      message: 'Set both Supabase environment variables for this deployment.',
+      configuration
+    });
+  }
+
+  try {
+    await loadSupabaseState();
+    return res.json({ status: 'ok', database: 'connected', configuration });
+  } catch (error) {
+    console.error('Supabase health check failed:', error);
+    const supabaseStatus = Number(String(error.message).match(/\((\d{3})\)/)?.[1]) || undefined;
+    return res.status(503).json({
+      status: supabaseStatus ? 'database_unavailable' : 'database_unreachable',
+      message: 'Check the Supabase project URL, service key, and setup.sql schema. See Vercel function logs for details.',
+      ...(supabaseStatus ? { supabaseStatus } : {}),
+      configuration
+    });
+  }
+});
 if (USE_SUPABASE) app.use('/api', supabaseDatabaseMiddleware);
 else if (process.env.VERCEL) {
   app.use('/api', (req, res) => res.status(503).json({
