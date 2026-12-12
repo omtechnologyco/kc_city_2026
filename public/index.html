@@ -766,14 +766,6 @@
               المشاهدة</p>
           </div>
           <div class="flex items-center gap-3">
-            <div class="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold">
-              <button onclick="setCameraGrid('1x1')" class="px-3 py-1.5 rounded-lg transition hover:bg-white">شاشة
-                كاملة</button>
-              <button onclick="setCameraGrid('2x2')" class="px-3 py-1.5 rounded-lg bg-white shadow-sm text-indigo-600">2
-                × 2</button>
-              <button onclick="setCameraGrid('3x3')" class="px-3 py-1.5 rounded-lg transition hover:bg-white">3 ×
-                3</button>
-            </div>
             <button id="addCameraHeaderBtn" onclick="openCameraModal()"
               class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition">
               <i data-lucide="plus-circle" class="w-4 h-4"></i>
@@ -782,9 +774,32 @@
           </div>
         </div>
 
-        <!-- Camera Streams Grid Container -->
-        <div id="camerasGridContainer" class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <!-- Dynamic camera feeds rendered by JS -->
+        <div class="glass-card rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 text-white shadow-lg">
+          <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700">
+            <div class="flex items-center gap-2">
+              <i data-lucide="monitor-play" class="w-5 h-5 text-emerald-400"></i>
+              <h3 class="font-bold text-sm">Live camera display</h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="cameraDisplaySelect" class="text-xs text-slate-300">Choose camera</label>
+              <select id="cameraDisplaySelect" onchange="selectCameraForDisplay(this.value)"
+                class="min-w-52 bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white">
+                <option value="102">Camera 102</option>
+                <option value="201">Camera 201</option>
+                <option value="301">Camera 301</option>
+                <option value="401">Camera 401</option>
+                <option value="501">Camera 501</option>
+                <option value="601">Camera 601</option>
+              </select>
+            </div>
+          </div>
+          <div id="cameraDisplayViewport" class="relative bg-black h-96 flex items-center justify-center overflow-hidden" style="height:65vh; min-height:22rem">
+            <canvas id="cameraDisplayCanvas" class="w-full h-full object-contain hidden"></canvas>
+            <img id="cameraDisplayImage" alt="Selected camera" class="w-full h-full object-contain hidden">
+            <div id="cameraDisplayOverlay" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-center p-6">
+              <span class="text-sm text-slate-300">Connecting to camera 102...</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -793,6 +808,34 @@
   </div>
 
   <!-- ================= MODALS SECTION ================= -->
+  <div id="cameraFullscreenModal" class="fixed inset-0 z-[100000] hidden items-center justify-center bg-black p-4"
+    onclick="if(event.target===this) closeCameraFullscreen()" role="dialog" aria-modal="true" aria-label="Camera display">
+    <div class="relative w-full max-w-7xl" onclick="if(event.target===this) closeCameraFullscreen(); else event.stopPropagation()">
+      <div class="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-3"
+        onclick="if(event.target===this) closeCameraFullscreen()">
+        <select id="cameraFullscreenSelect" onchange="selectCameraForFullscreen(this.value)"
+          class="max-w-[75vw] bg-white text-slate-900 border border-slate-300 rounded-xl px-4 py-3 text-sm font-bold shadow-lg">
+          <option value="102">Camera 102</option>
+          <option value="201">Camera 201</option>
+          <option value="301">Camera 301</option>
+          <option value="401">Camera 401</option>
+          <option value="501">Camera 501</option>
+          <option value="601">Camera 601</option>
+        </select>
+        <button type="button" onclick="closeCameraFullscreen()" aria-label="Close camera display"
+          class="p-3 rounded-full bg-black/70 hover:bg-black text-white border border-white/30">
+          <i data-lucide="x" class="w-6 h-6"></i>
+        </button>
+      </div>
+      <div id="cameraFullscreenViewport" class="relative bg-black rounded-xl overflow-hidden flex items-center justify-center" style="height:82vh"
+        onclick="if(event.target===this) closeCameraFullscreen()">
+        <canvas id="cameraFullscreenCanvas" class="w-full h-full object-contain"></canvas>
+        <div id="cameraFullscreenOverlay" class="absolute inset-0 flex items-center justify-center bg-black/80 text-center p-6">
+          <span class="text-white text-sm">Connecting to camera 102...</span>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Reject Reason Modal -->
   <div id="rejectModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">

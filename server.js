@@ -66,6 +66,14 @@ function canAccessCameras(user) {
   return Boolean(user && (user.role === 'admin' || (user.permissions || []).includes('cameras')));
 }
 
+function requireCameraAdmin(req, res, next) {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ error: 'Sign in to manage cameras.' });
+  if (user.role !== 'admin') return res.status(403).json({ error: 'Only admins can manage camera connections.' });
+  req.authenticatedUser = user;
+  next();
+}
+
 function requireCameraAccess(req, res, next) {
   const user = readSession(req);
   if (!user) return res.status(401).json({ error: 'سجّل الدخول لعرض الكاميرات' });
@@ -209,6 +217,14 @@ if (app.ws && rtspProxy) {
       if (parsed.protocol !== 'rtsp:') {
         ws.close();
         return;
+      }
+      const requestedStreamChannel = String(req.query.streamChannel || '');
+      if (requestedStreamChannel) {
+        if (!/^[1-9]\d{0,2}0[12]$/.test(requestedStreamChannel)) {
+          ws.close(1008, 'Invalid camera stream channel');
+          return;
+        }
+        parsed.pathname = `/Streaming/Channels/${requestedStreamChannel}`;
       }
       const embeddedUsername = decodeURIComponent(parsed.username || '');
       const embeddedPassword = decodeURIComponent(parsed.password || '');
@@ -2053,7 +2069,7 @@ app.get('/api/cameras', requireCameraAccess, (req, res) => {
   res.json(db.cameras.map(publicCamera));
 });
 
-app.post('/api/cameras', requireCameraAccess, (req, res) => {
+app.post('/api/cameras', requireCameraAdmin, (req, res) => {
   const db = readData();
   const { title, location, type, streamUrl, username, password, enabled, channel } = req.body;
   if (!title || !streamUrl) {
@@ -2081,7 +2097,7 @@ app.post('/api/cameras', requireCameraAccess, (req, res) => {
   res.status(201).json(publicCamera(newCam));
 });
 
-app.put('/api/cameras/:id', requireCameraAccess, (req, res) => {
+app.put('/api/cameras/:id', requireCameraAdmin, (req, res) => {
   const db = readData();
   const id = req.params.id;
   const index = (db.cameras || []).findIndex(c => c.id === id);
@@ -2097,7 +2113,7 @@ app.put('/api/cameras/:id', requireCameraAccess, (req, res) => {
   res.json(publicCamera(db.cameras[index]));
 });
 
-app.delete('/api/cameras/:id', requireCameraAccess, (req, res) => {
+app.delete('/api/cameras/:id', requireCameraAdmin, (req, res) => {
   const db = readData();
   const id = req.params.id;
   db.cameras = (db.cameras || []).filter(c => c.id !== id);

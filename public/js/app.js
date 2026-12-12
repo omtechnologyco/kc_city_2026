@@ -644,12 +644,14 @@ function applyUserPermissions() {
   const exportBtn = document.getElementById('exportCsvHeaderBtn');
   const apartmentBulkExportBtn = document.getElementById('apartmentBulkExportBtn');
   const apartmentBulkImportBtn = document.getElementById('apartmentBulkImportBtn');
+  const addCameraHeaderBtn = document.getElementById('addCameraHeaderBtn');
 
   const isAdmin = role === 'admin';
   const canAddExpense = (isAdmin || (permissions || []).includes('expenses')) && role !== 'resident';
   const canManageApartments = isAdmin || (permissions || []).includes('apartments');
 
   if (clearBtn) clearBtn.classList.toggle('hidden', !isAdmin);
+  if (addCameraHeaderBtn) addCameraHeaderBtn.classList.toggle('hidden', !isAdmin);
   if (exportBtn) exportBtn.classList.toggle('hidden', !isAdmin);
   if (apartmentBulkExportBtn) apartmentBulkExportBtn.classList.toggle('hidden', !canManageApartments);
   if (apartmentBulkImportBtn) apartmentBulkImportBtn.classList.toggle('hidden', !canManageApartments);
@@ -3338,11 +3340,22 @@ async function handleRejectFormSubmit(e) {
 AppState.jsmpegPlayers = AppState.jsmpegPlayers || {};
 let cameraStreamRenderId = 0;
 let cameraGridRenderPromise = null;
-let cameraGridRenderQueued = false;
+let cameraReconnectTimer = null;
+let cameraReconnectAttempt = 0;
+
+function scheduleCameraReconnect(renderId) {
+  if (cameraReconnectTimer || renderId !== cameraStreamRenderId) return;
+
+  const delay = Math.min(30000, 1000 * (2 ** cameraReconnectAttempt));
+  cameraReconnectAttempt = Math.min(cameraReconnectAttempt + 1, 5);
+  cameraReconnectTimer = setTimeout(() => {
+    cameraReconnectTimer = null;
+    if (AppState.currentTab === 'cameras') void renderCamerasGrid();
+  }, delay);
+}
 
 function renderCamerasGrid() {
   if (cameraGridRenderPromise) {
-    cameraGridRenderQueued = true;
     return cameraGridRenderPromise;
   }
 
@@ -3351,15 +3364,29 @@ function renderCamerasGrid() {
   return renderPromise.finally(() => {
     if (cameraGridRenderPromise !== renderPromise) return;
     cameraGridRenderPromise = null;
-    if (cameraGridRenderQueued) {
-      cameraGridRenderQueued = false;
-      void renderCamerasGrid();
-    }
   });
+}
+
+async function fetchCameraList() {
+  const maxConflictRetries = 2;
+  for (let attempt = 0; attempt <= maxConflictRetries; attempt++) {
+    const response = await fetch('/api/cameras');
+    if (response.status !== 409) return response;
+
+    const body = await response.clone().json().catch(() => ({}));
+    if (!/database changed during this request/i.test(body.error || '') || attempt === maxConflictRetries) {
+      return response;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)));
+  }
 }
 
 async function renderCamerasGridOnce() {
   const renderId = ++cameraStreamRenderId;
+  if (cameraReconnectTimer) {
+    clearTimeout(cameraReconnectTimer);
+    cameraReconnectTimer = null;
+  }
   const container = document.getElementById('camerasGridContainer');
   if (!container) return;
 
@@ -3415,6 +3442,9 @@ async function renderCamerasGridOnce() {
             <span class="px-2 py-0.5 rounded text-[10px] font-mono ${isOnline ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/50' : 'bg-rose-950/80 text-rose-400 border border-rose-800/50'} font-bold">
               ${isOnline ? '🔴 LIVE' : 'OFFLINE'}
             </span>
+            <button onclick="openCameraFeed('${Formatter.escapeHtml(cam.id)}')" class="p-1 text-slate-400 hover:text-emerald-300 rounded hover:bg-slate-700 transition" title="فتح الكاميرا بملء الشاشة" aria-label="فتح الكاميرا بملء الشاشة">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            </button>
             <button onclick="openCameraModal('${cam.id}')" class="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-700 transition" title="تعديل">
               <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
             </button>
@@ -3506,9 +3536,10 @@ async function renderCamerasGridOnce() {
             console.log(`Stream established for ${cam.title}`);
             if (overlay) overlay.style.display = 'none';
           },
-          onDisconnect: () => {
+          onDisconnect: (disconnectedPlayer) => {
             if (renderId !== cameraStreamRenderId) return;
             console.warn(`Stream disconnected for ${cam.title}`);
+            disconnectedPlayer?.destroy?.();
             if (overlay) {
               overlay.style.display = 'flex';
               overlay.innerHTML = `
@@ -3518,6 +3549,7 @@ async function renderCamerasGridOnce() {
               `;
               if (window.lucide) lucide.createIcons();
             }
+            scheduleCameraReconnect(renderId);
           }
           });
           if (renderId !== cameraStreamRenderId) {
@@ -3536,6 +3568,7 @@ async function renderCamerasGridOnce() {
             `;
             if (window.lucide) lucide.createIcons();
           }
+          scheduleCameraReconnect(renderId);
         }
       } else if (typeof JSMpeg !== 'undefined') {
         // Fallback: use JSMpeg directly if loadPlayer is not available
@@ -3559,12 +3592,238 @@ async function renderCamerasGridOnce() {
   }
 }
 
+async function openCameraFeed(cameraId) {
+  const viewport = document.getElementById(`cam-viewport-${cameraId}`);
+  if (!viewport) return;
+
+  try {
+    if (document.fullscreenElement === viewport) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (viewport.requestFullscreen) {
+      await viewport.requestFullscreen();
+    } else {
+      Toast.show('ملء الشاشة غير مدعوم في هذا المتصفح', 'error');
+    }
+  } catch (error) {
+    console.error('Could not open camera in fullscreen:', error);
+    Toast.show('تعذر فتح الكاميرا بملء الشاشة', 'error');
+  }
+}
+
+let cameraDisplayPlayer = null;
+let cameraDisplayRequestId = 0;
+let cameraDisplaySourceId = '';
+
+function openCameraDisplay() {
+  const select = document.getElementById('cameraDisplaySelect');
+  if (!select) return;
+  const sourceCamera = (AppState.cameras || []).find(cam =>
+    cam.enabled !== false
+    && String(cam.streamUrl || '').toLowerCase().startsWith('rtsp://')
+    && String(cam.streamUrl || '').toLowerCase().endsWith('/streaming/channels/102')
+  ) || (AppState.cameras || []).find(cam =>
+    cam.enabled !== false && String(cam.streamUrl || '').toLowerCase().startsWith('rtsp://')
+  );
+
+  if (sourceCamera) {
+    cameraDisplaySourceId = String(sourceCamera.id);
+    if (!select.options.length) {
+      for (const channelCode of ['102', '201', '301', '401', '501', '601']) {
+        const option = document.createElement('option');
+        option.value = channelCode;
+        option.textContent = 'Camera ' + channelCode;
+        select.appendChild(option);
+      }
+    }
+    select.value = '102';
+    void selectCameraForDisplay('102');
+  } else {
+    cameraDisplaySourceId = '';
+    showCameraDisplayMessage('No cameras are available. Add or enable an RTSP camera first.');
+  }
+  if (window.lucide) lucide.createIcons();
+}
+
+function showCameraDisplayMessage(message, retryCameraId = '') {
+  const overlay = document.getElementById('cameraDisplayOverlay');
+  if (!overlay) return;
+  overlay.innerHTML = `<span class="text-sm text-slate-200">${Formatter.escapeHtml(message)}</span>${retryCameraId ? `<button onclick="selectCameraForDisplay('${Formatter.escapeHtml(retryCameraId)}')" class="mt-4 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold">Reconnect</button>` : ''}`;
+  overlay.classList.remove('hidden');
+}
+
+async function selectCameraForDisplay(cameraId) {
+  const requestId = ++cameraDisplayRequestId;
+  const channelCode = String(cameraId || '').trim();
+  const cam = (AppState.cameras || []).find(item => String(item.id) === cameraDisplaySourceId);
+  const canvas = document.getElementById('cameraDisplayCanvas');
+  const image = document.getElementById('cameraDisplayImage');
+  const overlay = document.getElementById('cameraDisplayOverlay');
+  if (!canvas || !image || !overlay) return;
+
+  try { cameraDisplayPlayer?.destroy?.(); } catch (error) { console.warn('Could not stop previous display stream:', error); }
+  cameraDisplayPlayer = null;
+  image.onload = null;
+  image.onerror = null;
+  image.removeAttribute('src');
+  canvas.classList.add('hidden');
+  image.classList.add('hidden');
+
+  if (!cam || cam.enabled === false) {
+    showCameraDisplayMessage('No enabled RTSP camera is available. Add or enable the NVR connection first.');
+    return;
+  }
+
+  if (!/^([1-9]\d{0,2})(01|02)$/.test(channelCode)) {
+    showCameraDisplayMessage('Choose a camera channel and main or substream.');
+    return;
+  }
+
+  const channelNumber = Math.floor(Number(channelCode) / 100);
+  const streamLabel = channelCode.endsWith('01') ? 'main stream' : 'substream';
+  showCameraDisplayMessage(`Connecting to Camera ${channelNumber} ${streamLabel} (${channelCode})...`);
+  canvas.classList.remove('hidden');
+  if (typeof window.loadPlayer !== 'function') {
+    showCameraDisplayMessage('The stream player did not load. Refresh the app and try again.');
+    return;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${protocol}//${window.location.host}/api/cameras/live?cameraId=${encodeURIComponent(cam.id)}&streamChannel=${encodeURIComponent(channelCode)}`;
+  try {
+    const player = await window.loadPlayer({
+      url: wsUrl,
+      canvas,
+      disableGl: true,
+      disconnectThreshold: 15000,
+      onSourceEstablished: () => {
+        if (requestId !== cameraDisplayRequestId) return;
+        overlay.classList.add('hidden');
+      },
+      onDisconnect: disconnectedPlayer => {
+        if (requestId !== cameraDisplayRequestId) return;
+        disconnectedPlayer?.destroy?.();
+        showCameraDisplayMessage(`Camera ${channelNumber} stream disconnected.`, channelCode);
+      }
+    });
+    if (requestId !== cameraDisplayRequestId) {
+      player?.destroy?.();
+      return;
+    }
+    cameraDisplayPlayer = player;
+  } catch (error) {
+    console.error('Camera display failed:', error);
+    if (requestId === cameraDisplayRequestId) showCameraDisplayMessage(`Could not open Camera ${channelNumber}.`, channelCode);
+  }
+}
+
+function closeCameraDisplay() {
+  cameraDisplayRequestId++;
+  try { cameraDisplayPlayer?.destroy?.(); } catch (error) { console.warn('Could not stop camera display:', error); }
+  cameraDisplayPlayer = null;
+}
+
+let cameraFullscreenPlayer = null;
+let cameraFullscreenRequestId = 0;
+
+function openCameraFullscreen() {
+  const modal = document.getElementById('cameraFullscreenModal');
+  const select = document.getElementById('cameraFullscreenSelect');
+  if (!modal || !select) return;
+
+  if (!cameraDisplaySourceId) openCameraDisplay();
+  select.value = document.getElementById('cameraDisplaySelect')?.value || '102';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  void selectCameraForFullscreen(select.value);
+  if (window.lucide) lucide.createIcons();
+}
+
+async function selectCameraForFullscreen(channelCode) {
+  const requestId = ++cameraFullscreenRequestId;
+  const channel = String(channelCode || '').trim();
+  const cam = (AppState.cameras || []).find(item => String(item.id) === cameraDisplaySourceId);
+  const canvas = document.getElementById('cameraFullscreenCanvas');
+  const overlay = document.getElementById('cameraFullscreenOverlay');
+  if (!canvas || !overlay) return;
+
+  try { cameraFullscreenPlayer?.destroy?.(); } catch (error) { console.warn('Could not stop full-screen camera:', error); }
+  cameraFullscreenPlayer = null;
+  overlay.classList.remove('hidden');
+  if (!cam || cam.enabled === false) {
+    overlay.innerHTML = '<span class="text-white text-sm">No enabled RTSP camera is available.</span>';
+    return;
+  }
+  if (!/^([1-9]\d{0,2})(01|02)$/.test(channel)) {
+    overlay.innerHTML = '<span class="text-white text-sm">Choose a valid camera channel.</span>';
+    return;
+  }
+  if (typeof window.loadPlayer !== 'function') {
+    overlay.innerHTML = '<span class="text-white text-sm">The camera player did not load. Refresh the app.</span>';
+    return;
+  }
+
+  const cameraNumber = Math.floor(Number(channel) / 100);
+  overlay.innerHTML = `<span class="text-white text-sm">Connecting to camera ${channel}...</span>`;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${protocol}//${window.location.host}/api/cameras/live?cameraId=${encodeURIComponent(cam.id)}&streamChannel=${encodeURIComponent(channel)}`;
+  try {
+    const player = await window.loadPlayer({
+      url: wsUrl,
+      canvas,
+      disableGl: true,
+      disconnectThreshold: 15000,
+      onSourceEstablished: () => {
+        if (requestId === cameraFullscreenRequestId) overlay.classList.add('hidden');
+      },
+      onDisconnect: disconnectedPlayer => {
+        if (requestId !== cameraFullscreenRequestId) return;
+        disconnectedPlayer?.destroy?.();
+        overlay.innerHTML = `<div class="text-center"><p class="text-white text-sm">Camera ${cameraNumber} disconnected.</p><button onclick="selectCameraForFullscreen('${channel}')" class="mt-3 px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Reconnect</button></div>`;
+        overlay.classList.remove('hidden');
+      }
+    });
+    if (requestId !== cameraFullscreenRequestId) {
+      player?.destroy?.();
+      return;
+    }
+    cameraFullscreenPlayer = player;
+  } catch (error) {
+    console.error('Full-screen camera failed:', error);
+    if (requestId === cameraFullscreenRequestId) {
+      overlay.innerHTML = `<div class="text-center"><p class="text-white text-sm">Could not open camera ${channel}.</p><button onclick="selectCameraForFullscreen('${channel}')" class="mt-3 px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Retry</button></div>`;
+      overlay.classList.remove('hidden');
+    }
+  }
+}
+
+function closeCameraFullscreen() {
+  cameraFullscreenRequestId++;
+  try { cameraFullscreenPlayer?.destroy?.(); } catch (error) { console.warn('Could not stop full-screen camera:', error); }
+  cameraFullscreenPlayer = null;
+  const modal = document.getElementById('cameraFullscreenModal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !document.getElementById('cameraFullscreenModal')?.classList.contains('hidden')) {
+    closeCameraFullscreen();
+  }
+});
+
 function setCameraGrid(gridMode) {
   AppState.cameraGridMode = gridMode;
   renderCamerasGrid();
 }
 
 function openCameraModal(camId = null) {
+  if (AppState.currentUser?.role !== 'admin') {
+    Toast.show('Only admins can manage camera connections.', 'error');
+    return;
+  }
   const modal = document.getElementById('cameraModal');
   const form = document.getElementById('cameraForm');
   if (form) form.reset();
@@ -3623,6 +3882,7 @@ async function fetchCameraMutation(url, options) {
 }
 
 async function handleCameraSubmit(e) {
+  if (AppState.currentUser?.role !== 'admin') return;
   if (e && e.preventDefault) e.preventDefault();
 
   const id = document.getElementById('cameraIdInput')?.value;
@@ -3666,6 +3926,7 @@ async function handleCameraSubmit(e) {
 }
 
 async function deleteCamera(camId) {
+  if (AppState.currentUser?.role !== 'admin') return;
   if (!window.confirm('هل أنت تأكد من حذف هذه الكاميرا من النظام؟')) return;
   try {
     const res = await fetchCameraMutation(`/api/cameras/${camId}`, { method: 'DELETE' });
@@ -3682,6 +3943,7 @@ async function deleteCamera(camId) {
 }
 
 async function toggleCameraEnabled(camId) {
+  if (AppState.currentUser?.role !== 'admin') return;
   const cam = (AppState.cameras || []).find(c => c.id === camId);
   if (!cam) return;
   try {
